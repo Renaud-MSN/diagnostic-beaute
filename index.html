@@ -173,11 +173,11 @@ function accueil(){
  <div class="bloc chk" id="b2"><label><input type="checkbox" id="c2" ${S.consentCom?'checked':''}><span>J’accepte de recevoir par e-mail les actualités, nouveautés et invitations de Maison Diaphane. <span class="note">(facultatif, sans effet sur le diagnostic)</span></span></label></div>
  <p id="e" class="err"></p>
  <button id="m1">Commencer</button>
- <div class="foot noprint"><a class="lk" id="tr">Trace des diagnostics</a></div>`;
+`;
  const go=m=>{S.consent=$('#c1').checked;S.consentCom=$('#c2').checked;if(!S.consent){$('#e').textContent='Votre accord est nécessaire pour commencer.';return}S.mode=m;S.id='db-'+Date.now();S.debut=new Date().toISOString();S.etape='client';render()};
  const maj=()=>{$('#b1').classList.toggle('sel',$('#c1').checked);$('#b2').classList.toggle('sel',$('#c2').checked);$('#m1').classList.toggle('pret',$('#c1').checked)};
  $('#c1').onchange=maj;$('#c2').onchange=maj;maj();
- $('#m1').onclick=()=>go('unique');$('#tr').onclick=()=>{S.etape='trace';render()};
+ $('#m1').onclick=()=>go('unique');
 }
 function client(){
  const nomC=c=>((c.prenom||'')+' '+(c.nom||'')).trim();
