@@ -58,11 +58,31 @@ table{font-size:8.5pt}td,th{padding:2px 5px}
 .note{font-size:8pt}
 .rep tr{break-inside:avoid}
 }
+
+/* ===== Fin de parcours (reprise de l'Olfactif) : aperçu plein écran et PDF ===== */
+#preview{position:fixed;inset:0;background:var(--bg);z-index:50;display:flex;flex-direction:column}
+#preview .bar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid var(--bd);background:var(--bg);flex:0 0 auto}
+#preview .pv-body{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:8px 20px 48px}
+#preview .pv-body>div{max-width:820px;margin:0 auto}
+.pdfview .noprint,.pdfmode .noprint{display:none!important}
+.pdfmode{font-family:Georgia,'Times New Roman',serif;color:#2b2a22;background:#fff;font-size:9.5pt;line-height:1.3}
+.pdfmode h1{font-size:18pt;margin:2px 0 2px}.pdfmode h2{font-size:12pt!important;margin:4px 0}.pdfmode .sub{font-size:9.5pt;margin:0 0 6px}
+.pdfmode .logo-pr{width:80px!important}
+.pdfmode .bloc{padding:6px 10px;margin:0 0 7px;border-radius:8px}
+.pdfmode .bloc.carte{margin:0 0 5px;gap:10px!important;padding:5px 8px}
+.pdfmode .carte img{width:58px!important;height:58px!important}
+.pdfmode .carte>div:first-child{width:22px!important;height:22px!important;line-height:22px!important;font-size:9pt}
+.pdfmode .carte p{font-size:8.5pt!important;margin:1px 0!important}
+.pdfmode .tag{font-size:7pt;padding:1px 6px;margin-bottom:3px}
+.pdfmode .note{font-size:8pt}
+.merci{text-align:center;padding:26px 20px 22px}.merci h2{margin:0 0 12px}.merci p{margin:0 0 20px}.merci .btn{width:100%;font-size:19px}
 </style>
 </head>
 <body>
 
 <main id="app"></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="catalogue.js"></script>
 <script src="conseil.js"></script>
 <script src="moteur.js"></script>
@@ -137,13 +157,14 @@ function record(){return{id:S.id,version:1,mode:S.mode,debut:S.debut,fin:new Dat
   observationsProfessionnelles:S.observationsPro,
   catalogue:S.catalogue,
   propositionsMoteur:S.moteur,
-  modificationsProfessionnelles:S.modifications}}
+  modificationsProfessionnelles:S.modifications,retiresProduits:S.retires}}
 /* ===== Rendu ===== */
 function render(){
   if(S.etape==='accueil')return accueil();
   if(S.etape==='client')return client();
   if(S.etape==='q')return question();
-  if(S.etape==='fin')return fin();
+  if(S.etape==='merci')return merci();
+ if(S.etape==='fin')return fin();
   if(S.etape==='trace')return trace();
 }
 function accueil(){
@@ -180,7 +201,7 @@ function nav(back,next,ok,label){
 }
 function question(){
  const P=parcours(S.declare),it=P[S.i];
- if(!it){S.etape='fin';return render()}
+ if(!it){S.etape='merci';return render()}
  const q=it.q,key=it.key,val=S.declare[key];
  let opts=q.o;
  if(q.horsDe){const pr=S.declare[q.horsDe];opts=opts.filter(x=>x!==pr)}
@@ -287,30 +308,92 @@ async function fin(){
  try{await DB.put(record())}catch(e){}
  draw();
 }
-function draw(){
- const P=parcours(S.declare);
- const lignes=P.map(it=>{const v=S.declare[it.key];const t=it.q.t+(it.q.parU?` (${UNIVERS.find(x=>x.id===it.u).l})`:'');
-   return`<tr><td>${esc(t)}</td><td>${esc(Array.isArray(v)?v.join(', '):(v||'—'))}${S.precisions[it.key]?`<br><span class="note">Précisé : ${esc(S.precisions[it.key])}</span>`:''}</td></tr>`}).join('');
- const obs=Object.entries(S.observationsPro).filter(e=>e[1]);
+function slug(x){return String(x||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')}
+function merci(){
+ app.innerHTML=`<div class="bloc merci"><h2>Merci, vos réponses sont complètes.</h2><p class="note" style="font-size:17px">Cliquez sur le bouton ci-dessous pour enregistrer votre diagnostic.</p><button class="btn" id="sv">Enregistrer mon diagnostic</button><p style="margin:18px 0 0"><a class="lk" id="rv">Revenir modifier mes réponses</a></p></div>`;
+ $('#sv').onclick=()=>{$('#sv').disabled=true;$('#sv').textContent='Enregistrement…';S.etape='fin';render()};
+ $('#rv').onclick=()=>{S.moteur={statut:'non calculé',propositions:[]};S.retires=[];S._pdf=null;S.i=Math.max(parcours(S.declare).length-1,0);S.etape='q';render()};
+}
+function resultCore(){
  const g1=S.declare.G1;
- app.innerHTML=`${TEST?'<p class="err noprint"><b>MODE TEST</b> : les données « À confirmer » sont utilisées et signalées. Ne pas remettre ce résultat à une cliente.</p>':''}
+ return `${TEST?'<p class="err noprint"><b>MODE TEST</b> : les données « À confirmer » sont utilisées et signalées. Ne pas remettre ce résultat à une cliente.</p>':''}
  <div style="text-align:center"><img class="logo-pr" src="logo.png" alt="Maison Diaphane – Diagnostic Beauté" style="width:170px"></div><h1>Votre diagnostic beauté</h1><p class="sub">${esc(((S.client.prenom||'')+' '+(S.client.nom||'')).trim())} · ${new Date(S.debut).toLocaleDateString('fr-FR')}</p>
  ${profil()}
  <div class="bloc"><span class="tag m">Allergies et précautions</span><p>Allergies ou intolérances : <b>${esc(g1||'non renseigné')}</b>${S.precisions.G1?' — '+esc(S.precisions.G1):''}.<br><span class="note">Une composition absente ou incomplète n’est jamais présentée comme compatible.</span></p></div>
  ${blocReco()}
- <p class="note">Catalogue de référence : ${CATALOGUE_META.nbProduits} produits, lu le ${esc(CATALOGUE_META.genere)}. Ce diagnostic ne constitue pas un avis médical. Enregistré sur cet appareil.</p>
+ <p class="note">Catalogue de référence : ${CATALOGUE_META.nbProduits} produits, lu le ${esc(CATALOGUE_META.genere)}. Ce diagnostic ne constitue pas un avis médical. Enregistré sur cet appareil.</p>`}
+/* PDF réel (jsPDF + html2canvas) : même contenu que l'écran, compacté, découpé entre les blocs */
+async function pdfFile(st){
+ const keep=S;S=st;let html;try{html=resultCore()}finally{S=keep}
+ const host=document.createElement('div');host.className='pdfmode';host.style.cssText='position:fixed;left:-10000px;top:0;width:718px';host.innerHTML=html;document.body.appendChild(host);
+ try{
+  await Promise.all([...host.querySelectorAll('img')].map(im=>im.complete?1:new Promise(r=>{im.onload=im.onerror=r;setTimeout(r,6000)})));
+  const sc=2,canvas=await html2canvas(host,{scale:sc,useCORS:true,backgroundColor:'#fff',logging:false});
+  const hr=host.getBoundingClientRect(),total=host.scrollHeight,H=Math.floor(279/190*718);
+  const marks=[...host.querySelectorAll('.bloc,.carte')].map(e=>e.getBoundingClientRect().top-hr.top).sort((x,y)=>x-y);
+  const pages=[];let y=0;
+  while(y<total-1){let end=y+H;if(end>=total)end=total;else{const c=marks.filter(m=>m>y+H*0.4&&m<=end);if(c.length)end=c[c.length-1]}pages.push([y,end]);y=end}
+  const {jsPDF}=window.jspdf,doc=new jsPDF({unit:'mm',format:'a4'});
+  pages.forEach(([y0,y1],k)=>{
+   const h=Math.max(1,Math.round((y1-y0)*sc)),c=document.createElement('canvas');c.width=canvas.width;c.height=h;
+   const cx=c.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,c.width,h);cx.drawImage(canvas,0,Math.round(y0*sc),canvas.width,h,0,0,canvas.width,h);
+   if(k)doc.addPage();doc.addImage(c.toDataURL('image/jpeg',0.92),'JPEG',10,9,190,(y1-y0)*190/718)});
+  return new File([doc.output('blob')],`diagnostic-beaute-${slug(st.client.prenom)}-${slug(st.client.nom)}.pdf`,{type:'application/pdf'});
+ }finally{host.remove()}
+}
+function getPdf(st){if(st===S){if(!S._pdf)S._pdf=pdfFile(st);return S._pdf}return pdfFile(st)}
+async function downloadPdf(st){
+ const f=await getPdf(st),a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();a.remove();
+}
+/* Feuille de partage (iPad, iPhone) : envoi direct du PDF par Mail ; à défaut, le PDF est téléchargé */
+async function sharePdf(st){
+ const mail=(st.client&&st.client.contact)||'';
+ let f;try{f=await getPdf(st)}catch(e){alert('Le PDF n’a pas pu être préparé ('+(e.message||e.name)+').');return}
+ if(navigator.canShare&&navigator.canShare({files:[f]})){
+  try{
+   const salut=st.client&&st.client.prenom?`Bonjour ${st.client.prenom},`:'Bonjour,';
+   const texte=`${salut}\n\nMerci pour le temps que vous avez consacré à votre diagnostic beauté. Vous trouverez ci-joint votre sélection de soins personnalisée, avec votre routine dans l’ordre d’application.\n\nBien à vous,\nMaison Diaphane`;
+   await navigator.share({files:[f],title:'Mon diagnostic beauté',text:texte});return
+  }catch(e){
+   if(e.name==='AbortError')return;
+   alert(`L'envoi n'a pas abouti (${e.message||e.name}). Le PDF va être téléchargé : joignez-le à votre e-mail, à l'adresse ${mail}.`);await downloadPdf(st);return}
+ }
+ alert(`Le partage direct n'est pas disponible sur cet appareil. Le PDF va être téléchargé : joignez-le à votre e-mail, à l'adresse ${mail}.`);await downloadPdf(st);
+}
+/* Aperçu plein écran, pour relire le diagnostic avec la cliente avant tout envoi */
+function apercu(st){
+ const keep=S;S=st;let html;try{html=resultCore()}finally{S=keep}
+ const ov=document.createElement('div');ov.id='preview';
+ ov.innerHTML=`<div class="bar"><button class="btn sec" id="pv-close">Fermer</button><button class="btn" id="pv-mail">Envoyer par mail</button><span class="note">Vérifiez ce diagnostic avec la cliente avant d’envoyer.</span></div><div class="pv-body"><div class="pdfview">${html}</div></div>`;
+ document.body.appendChild(ov);
+ const close=()=>ov.remove();
+ ov.querySelector('#pv-close').onclick=close;
+ ov.querySelector('#pv-mail').onclick=()=>{close();sharePdf(st)};
+}
+const depuisTrace=r=>({...S,declare:r.reponsesDeclarees||{},precisions:r.precisionsDeclarees||{},observationsPro:r.observationsProfessionnelles||{},client:r.client||{prenom:'',nom:'',contact:''},debut:r.debut,moteur:r.propositionsMoteur||{},retires:r.retiresProduits||(r.modificationsProfessionnelles||[]).filter(m=>m.type==='retrait').map(m=>m.produit),_pdf:null});
+function draw(){
+ const obs=Object.entries(S.observationsPro).filter(e=>e[1]);
+ const nom=((S.client.prenom||'')+' '+(S.client.nom||'')).trim();
+ app.innerHTML=`<div class="bloc noprint"><b>Diagnostic enregistré</b> : ${esc(nom)}, ${new Date(S.debut).toLocaleDateString('fr-FR')}<br>Adresse e-mail de la cliente : <b>${esc(S.client.contact||'')}</b>
+ <div style="margin-top:12px"><button class="btn" id="mail-now">Envoyer ce PDF</button> <button class="btn sec" id="apercu">Aperçu</button></div></div>
+ ${resultCore()}
  <p class="note noprint">${S.moteur.stockDirect?'Disponibilité vérifiée en direct sur le site à '+new Date(S.moteur.stockDirect.heure).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})+'.':'Disponibilité selon le catalogue intégré (connexion au site indisponible).'}</p>
  <div class="bloc noprint"><span class="tag p">Notes complémentaires (usage interne, hors PDF)</span>${obs.length?'<table>'+obs.map(e=>`<tr><td>${esc(e[0])}</td><td>${esc(e[1])}</td></tr>`).join('')+'</table>':'<p class="note">Aucune.</p>'}${S.modifications.length?`<p class="note">${S.modifications.length} modification(s) enregistrée(s).</p>`:''}</div>
- <div class="foot noprint"><button class="btn" id="pdf">Enregistrer en PDF</button> <button class="btn sec" id="nw">Nouveau diagnostic</button></div>`;
- $('#pdf').onclick=()=>window.print();
- document.querySelectorAll('[data-rm]').forEach(a=>a.onclick=async()=>{S.retires.push(a.dataset.rm);S.modifications.push({type:'retrait',produit:a.dataset.rm,date:new Date().toISOString()});try{await DB.put(record())}catch(e){}draw()});
- $('#nw').onclick=()=>{S={...S,mode:null,etape:'accueil',i:0,declare:{},precisions:{},observationsPro:{},modifications:[],client:{prenom:'',nom:'',contact:''},id:null,retires:[],moteur:{statut:'non calculé',propositions:[]}};render()};
+ <div class="foot noprint"><button class="btn sec" id="nw">Nouveau diagnostic</button></div>`;
+ $('#mail-now').onclick=()=>sharePdf(S);
+ $('#apercu').onclick=()=>apercu(S);
+ document.querySelectorAll('[data-rm]').forEach(a=>a.onclick=async()=>{S.retires.push(a.dataset.rm);S.modifications.push({type:'retrait',produit:a.dataset.rm,date:new Date().toISOString()});S._pdf=null;try{await DB.put(record())}catch(e){}draw()});
+ $('#nw').onclick=()=>{S={...S,mode:null,etape:'accueil',i:0,declare:{},precisions:{},observationsPro:{},modifications:[],client:{prenom:'',nom:'',contact:''},id:null,retires:[],_pdf:null,moteur:{statut:'non calculé',propositions:[]}};render()};
+ /* le PDF est préparé dès l'affichage, pour que « Envoyer ce PDF » ouvre aussitôt la feuille de partage */
+ getPdf(S).catch(()=>{S._pdf=null});
 }
 async function trace(){
  const all=(await DB.all()).sort((a,b)=>b.fin.localeCompare(a.fin));
- app.innerHTML=`<h2>Trace des diagnostics (cet appareil)</h2><table>${all.map(r=>`<tr><td>${new Date(r.fin).toLocaleString('fr-FR')}</td><td>${esc(r.client&&((r.client.prenom||'')+' '+(r.client.nom||'')).trim()||'—')}</td><td>${r.mode}</td></tr>`).join('')||'<tr><td>Aucun.</td></tr>'}</table>
+ app.innerHTML=`<h2>Trace des diagnostics (cet appareil)</h2><table>${all.map(r=>`<tr><td>${new Date(r.fin).toLocaleString('fr-FR')}</td><td>${esc(r.client&&((r.client.prenom||'')+' '+(r.client.nom||'')).trim()||'—')}</td><td><button class="btn sec" data-prev="${r.id}" style="min-height:44px;padding:8px 16px">Aperçu</button> <button class="btn sec" data-pdf="${r.id}" style="min-height:44px;padding:8px 16px">PDF</button></td></tr>`).join('')||'<tr><td>Aucun.</td></tr>'}</table>
  <div class="foot"><button class="btn sec" id="ex">Exporter la sauvegarde (JSON)</button> <button class="btn sec" id="bk2">Retour</button></div>`;
  $('#bk2').onclick=()=>{S.etape='accueil';render()};
+ document.querySelectorAll('[data-prev]').forEach(b=>b.onclick=()=>apercu(depuisTrace(all.find(x=>x.id===b.dataset.prev))));
+ document.querySelectorAll('[data-pdf]').forEach(b=>b.onclick=()=>downloadPdf(depuisTrace(all.find(x=>x.id===b.dataset.pdf))));
  $('#ex').onclick=()=>{const b=new Blob([JSON.stringify(all,null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='diagnostic-beaute-sauvegarde.json';a.click()};
 }
 render();
